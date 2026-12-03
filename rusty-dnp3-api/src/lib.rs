@@ -32,28 +32,47 @@ pub enum RangeSpecifier {
 }
 
 impl RangeSpecifier {
-    pub fn range_qualifier_code(&self) -> Vec<u8> {
-        match self {
-            RangeSpecifier::OneOctet(_) => vec![0x00],
-            RangeSpecifier::TwoOctets(_) => vec![0x01],
-            RangeSpecifier::FourOctets(_) => vec![0x02],
+    pub fn new(range_specifier_size: RangeSpecifierSize, value: usize) -> Result<Self, RustyDnp3Error> {
+        match range_specifier_size {
+            RangeSpecifierSize::OneOctet => RangeSpecifier::OneOctet(0),
+            RangeSpecifierSize::TwoOctets => RangeSpecifier::TwoOctets(0),
+            RangeSpecifierSize::FourOctets => RangeSpecifier::FourOctets(0),
         }
+        .add(value)
+    }
+
+    pub fn range_specifier_size(&self) -> &RangeSpecifierSize {
+        match self {
+            Self::OneOctet(_) => &RangeSpecifierSize::OneOctet,
+            Self::TwoOctets(_) => &RangeSpecifierSize::TwoOctets,
+            Self::FourOctets(_) => &RangeSpecifierSize::FourOctets,
+        }
+    }
+
+    pub fn range_qualifier_code(&self) -> Vec<u8> {
+        self.range_specifier_size().range_qualifier_code()
     }
 
     pub fn octet_size(&self) -> u8 {
-        match self {
-            RangeSpecifier::OneOctet(_) => 1,
-            RangeSpecifier::TwoOctets(_) => 2,
-            RangeSpecifier::FourOctets(_) => 4,
-        }
+        self.range_specifier_size().octet_size()
     }
 
-    pub fn add(&self, value: usize) -> Result<RangeSpecifier, RustyDnp3Error> {
+    pub fn add(&self, value: usize) -> Result<Self, RustyDnp3Error> {
         let error = || RustyDnp3Error::SerialisationError { reason: format!("start stop range exceeds octet size bounds") };
         match self {
-            RangeSpecifier::OneOctet(x) => (value + *x as usize).try_into().map(|y| RangeSpecifier::OneOctet(y)).map_err(|_| error()),
-            RangeSpecifier::TwoOctets(x) => (value + *x as usize).try_into().map(|y| RangeSpecifier::TwoOctets(y)).map_err(|_| error()),
-            RangeSpecifier::FourOctets(x) => (value + *x as usize).try_into().map(|y| RangeSpecifier::FourOctets(y)).map_err(|_| error()),
+            Self::OneOctet(x) => (value + *x as usize).try_into().map(|y| Self::OneOctet(y)).map_err(|_| error()),
+            Self::TwoOctets(x) => (value + *x as usize).try_into().map(|y| Self::TwoOctets(y)).map_err(|_| error()),
+            Self::FourOctets(x) => (value + *x as usize).try_into().map(|y| Self::FourOctets(y)).map_err(|_| error()),
+        }
+    }
+}
+
+impl From<&RangeSpecifier> for usize {
+    fn from(value: &RangeSpecifier) -> Self {
+        match value {
+            RangeSpecifier::OneOctet(x) => *x as usize,
+            RangeSpecifier::TwoOctets(x) => *x as usize,
+            RangeSpecifier::FourOctets(x) => *x as usize,
         }
     }
 }
@@ -74,28 +93,35 @@ impl From<&RangeSpecifier> for Vec<u8> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub enum RangeSpecifierSize {
     OneOctet,
     TwoOctets,
     FourOctets,
 }
 
-impl From<&RangeSpecifierSize> for RangeSpecifier {
-    fn from(value: &RangeSpecifierSize) -> Self {
-        match value {
-            RangeSpecifierSize::OneOctet => RangeSpecifier::OneOctet(0),
-            RangeSpecifierSize::TwoOctets => RangeSpecifier::TwoOctets(0),
-            RangeSpecifierSize::FourOctets => RangeSpecifier::FourOctets(0),
+impl RangeSpecifierSize {
+    pub fn max_value(&self) -> usize {
+        match self {
+            Self::OneOctet => u8::MAX as usize,
+            Self::TwoOctets => u16::MAX as usize,
+            Self::FourOctets => u32::MAX as usize,
         }
     }
-}
 
-impl From<RangeSpecifierSize> for RangeSpecifier {
-    fn from(value: RangeSpecifierSize) -> Self {
-        match value {
-            RangeSpecifierSize::OneOctet => RangeSpecifier::OneOctet(0),
-            RangeSpecifierSize::TwoOctets => RangeSpecifier::TwoOctets(0),
-            RangeSpecifierSize::FourOctets => RangeSpecifier::FourOctets(0),
+    pub fn range_qualifier_code(&self) -> Vec<u8> {
+        match self {
+            Self::OneOctet => vec![0x00],
+            Self::TwoOctets => vec![0x01],
+            Self::FourOctets => vec![0x02],
+        }
+    }
+
+    pub fn octet_size(&self) -> u8 {
+        match self {
+            Self::OneOctet => 1,
+            Self::TwoOctets => 2,
+            Self::FourOctets => 4,
         }
     }
 }
@@ -113,10 +139,24 @@ pub trait DataPointObject {}
 impl DataPointObject for BinaryInputDataPointObject {}
 impl DataPointObject for BinaryInputEventDataPointObject {}
 
-pub trait IndexSize {}
-impl IndexSize for u8 {}
-impl IndexSize for u16 {}
-impl IndexSize for u32 {}
+pub trait IndexSize {
+    fn serialise(&self) -> Vec<u8>;
+}
+impl IndexSize for u8 {
+    fn serialise(&self) -> Vec<u8> {
+        self.to_le_bytes().to_vec()
+    }
+}
+impl IndexSize for u16 {
+    fn serialise(&self) -> Vec<u8> {
+        self.to_le_bytes().to_vec()
+    }
+}
+impl IndexSize for u32 {
+    fn serialise(&self) -> Vec<u8> {
+        self.to_le_bytes().to_vec()
+    }
+}
 
 pub struct IndexedDataPointObject<U: IndexSize, T: DataPointObject> {
     pub index: U,
